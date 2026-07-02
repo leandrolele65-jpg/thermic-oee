@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thermic OEE - Raio-X Industrial</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+    <style>
+        input::-webkit-calendar-picker-indicator { display: none !important; }
+        input[type="date"]::-webkit-calendar-picker-indicator { display: block !important; cursor: pointer; }
+        .active-tab { background-color: #1e293b; border-left: 4px solid #3b82f6; }
+        .active-subtab { border-bottom: 3px solid #2563eb; color: #2563eb; font-weight: bold; background-color: #eff6ff; }
+        #sidebar { transition: transform 0.3s ease-in-out; }
+    </style>
+</head>
+<body class="bg-gray-100 h-screen font-sans flex flex-col md:flex-row overflow-hidden">
+
+    <div id="login-screen" class="flex items-center justify-center h-screen bg-gray-900 absolute w-full z-50">
+        <div class="bg-white p-8 rounded-xl shadow-2xl w-full max-w-md mx-4">
+            <div class="text-center mb-6">
+                <h2 class="text-3xl font-extrabold text-gray-800">Thermic OEE</h2>
+                <p class="text-sm text-blue-600 font-semibold mt-1">Sistema de Inteligência Operacional v5.0 (Nuvem)</p>
+            </div>
+            <div class="space-y-4">
+                <input type="text" id="user" class="w-full p-3 border rounded-lg focus:ring-2 outline-none" value="vitoria" placeholder="Usuário">
+                <input type="password" id="pass" class="w-full p-3 border rounded-lg focus:ring-2 outline-none" value="thermic" placeholder="Senha">
+                <button onclick="login()" class="w-full bg-blue-600 text-white p-3 rounded-lg font-bold hover:bg-blue-700 shadow-lg">Acessar Raio-X</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="md:hidden bg-gray-800 text-white p-4 flex justify-between items-center z-30 shadow-md">
+        <h1 class="text-lg font-bold text-blue-400">THERMIC OEE BI</h1>
+        <button onclick="toggleMenu()" class="text-2xl focus:outline-none">☰</button>
+    </div>
+
+    <div id="app-container" class="hidden flex-1 flex h-full overflow-hidden relative">
+        
+        <aside id="sidebar" class="absolute md:relative w-64 h-full bg-gray-800 text-white flex flex-col shadow-xl z-40 transform -translate-x-full md:translate-x-0">
+            <div class="p-5 border-b border-gray-700 hidden md:flex items-center justify-between">
+                <div><h1 class="text-lg font-extrabold text-blue-400 tracking-wider">THERMIC BI</h1><p class="text-xs text-gray-400">Raio-X de Produção v5.0</p></div>
+            </div>
+            <div class="md:hidden flex justify-end p-4 border-b border-gray-700">
+                <button onclick="toggleMenu()" class="text-gray-400 hover:text-white text-2xl">✕</button>
+            </div>
+            <nav class="flex-1 p-3 space-y-1 overflow-y-auto text-sm">
+                <button onclick="showTab('dashboard')" id="btn-dashboard" class="w-full text-left p-3 rounded-lg active-tab font-semibold flex items-center space-x-2"><span>📊</span><span>Raio-X / Dashboard BI</span></button>
+                <button onclick="showTab('form-registro')" id="btn-form-registro" class="w-full text-left p-3 rounded-lg font-semibold flex items-center space-x-2"><span>⚙️</span><span>Apontamento Diário</span></button>
+                <button onclick="showTab('registros-abertos')" id="btn-registros-abertos" class="w-full text-left p-3 rounded-lg font-semibold flex justify-between items-center">
+                    <span class="flex items-center space-x-2"><span>⏳</span><span>OPs em Aberto</span></span>
+                    <span id="badge-abertos" class="bg-red-500 text-white text-xs px-2 py-0.5 rounded-full hidden">0</span>
+                </button>
+                <button onclick="showTab('relatorios')" id="btn-relatorios" class="w-full text-left p-3 rounded-lg font-semibold flex items-center space-x-2"><span>📑</span><span>Tabelas & Exportação</span></button>
+                <div class="pt-4 pb-1 px-3 text-xs font-bold text-gray-500 uppercase tracking-wider">Cadastros Base</div>
+                <button onclick="showTab('cadastro-maquina')" id="btn-cadastro-maquina" class="w-full text-left p-2.5 rounded-lg text-gray-300 hover:bg-gray-700">🖥️ Máquinas</button>
+                <button onclick="showTab('cadastro-colaborador')" id="btn-cadastro-colaborador" class="w-full text-left p-2.5 rounded-lg text-gray-300 hover:bg-gray-700">👷 Operadores</button>
+                <button onclick="showTab('cadastro-os')" id="btn-cadastro-os" class="w-full text-left p-2.5 rounded-lg text-gray-300 hover:bg-gray-700">📋 OS / Peças</button>
+                <button onclick="showTab('config')" id="btn-config" class="w-full text-left p-2.5 rounded-lg text-gray-300 hover:bg-gray-700">🔧 Turnos e Rotinas</button>
+            </nav>
+        </aside>
+
+        <main class="flex-1 p-4 md:p-8 overflow-y-auto bg-gray-50 relative w-full">
+            
+            <section id="dashboard" class="tab-content space-y-6">
+                
+                <div class="bg-white p-4 rounded-xl shadow border flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+                    <div>
+                        <h2 class="text-2xl font-extrabold text-gray-800">Raio-X Industrial OEE</h2>
+                        <p class="text-xs text-gray-500">Selecione o período mestre para atualizar todos os gráficos e matrizes operacionais.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                        <div class="flex items-center space-x-1 bg-gray-100 p-1.5 rounded-lg border">
+                            <span class="text-xs font-bold text-gray-600 pl-1">Período:</span>
+                            <input type="date" id="dash-dt-ini" class="p-1 border rounded text-xs bg-white">
+                            <span class="text-xs text-gray-400">até</span>
+                            <input type="date" id="dash-dt-fim" class="p-1 border rounded text-xs bg-white">
+                        </div>
+                        <button onclick="renderizarDashBI()" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-xs font-bold shadow hover:bg-blue-700">🔄 Processar BI</button>
+                        <button onclick="exportarGraficoPDF()" class="bg-red-600 text-white px-3 py-2 rounded-lg text-xs font-bold shadow hover:bg-red-700" title="Baixar PDF da tela atual">📄 PDF Gerencial</button>
+                    </div>
+                </div>
+
+                <div class="flex border-b border-gray-200 overflow-x-auto text-xs md:text-sm font-semibold text-gray-600 bg-white rounded-t-xl px-2 pt-2 border shadow-sm">
+                    <button onclick="showDashTab('bi-geral')" id="btn-bi-geral" class="py-2.5 px-4 rounded-t-lg active-subtab whitespace-nowrap">🌐 Matriz Geral</button>
+                    <button onclick="showDashTab('bi-maquinas')" id="btn-bi-maquinas" class="py-2.5 px-4 rounded-t-lg hover:text-blue-600 whitespace-nowrap">🖥️ Análise de Máquinas</button>
+                    <button onclick="showDashTab('bi-operadores')" id="btn-bi-operadores" class="py-2.5 px-4 rounded-t-lg hover:text-blue-600 whitespace-nowrap">👷 Desempenho Operadores</button>
+                    <button onclick="showDashTab('bi-paradas')" id="btn-bi-paradas" class="py-2.5 px-4 rounded-t-lg hover:text-blue-600 whitespace-nowrap">⚠️ Pareto de Gargalos</button>
+                    <button onclick="showDashTab('bi-evolucao')" id="btn-bi-evolucao" class="py-2.5 px-4 rounded-t-lg hover:text-blue-600 whitespace-nowrap">📈 Evolução Diária</button>
+                </div>
+
+                <div id="area-graficos-pdf" class="bg-white p-6 rounded-b-xl shadow border min-h-[480px]">
+                    
+                    <div id="bi-geral" class="dash-subtab space-y-6">
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div class="bg-blue-50/80 p-4 rounded-xl border border-blue-200"><p class="text-xs text-blue-600 font-bold uppercase">Tempo Produzindo (Líquido)</p><p id="kpi-liq" class="text-2xl font-black text-blue-900 mt-1">0.0h</p></div>
+                            <div class="bg-red-50/80 p-4 rounded-xl border border-red-200"><p class="text-xs text-red-600 font-bold uppercase">Total Horas Paradas</p><p id="kpi-par" class="text-2xl font-black text-red-900 mt-1">0.0h</p></div>
+                            <div class="bg-green-50/80 p-4 rounded-xl border border-green-200"><p class="text-xs text-green-600 font-bold uppercase">Peças Produzidas</p><p id="kpi-pecas" class="text-2xl font-black text-green-900 mt-1">0 und</p></div>
+                            <div class="bg-purple-50/80 p-4 rounded-xl border border-purple-200"><p class="text-xs text-purple-600 font-bold uppercase">Eficiência Global Est.</p><p id="kpi-oee" class="text-2xl font-black text-purple-900 mt-1">0%</p></div>
+                        </div>
+
+                        <h3 class="font-bold text-gray-800 text-sm uppercase tracking-wider border-b pb-2">Matriz Detalhada por Máquina no Período</h3>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs border-collapse">
+                                <thead class="bg-gray-100 text-gray-700 uppercase">
+                                    <tr>
+                                        <th class="p-2.5 border">Máquina</th>
+                                        <th class="p-2.5 border bg-blue-50 text-blue-800 font-bold">Hrs Produzindo</th>
+                                        <th class="p-2.5 border">Hrs Paradas</th>
+                                        <th class="p-2.5 border text-red-600">Manutenção</th>
+                                        <th class="p-2.5 border text-orange-600">Setup</th>
+                                        <th class="p-2.5 border text-amber-700">S/ Operador</th>
+                                        <th class="p-2.5 border font-bold text-green-700">Qtd. Peças</th>
+                                        <th class="p-2.5 border text-right">Eficiência %</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tbl-matriz-maquinas" class="divide-y text-gray-700 font-medium"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div id="bi-maquinas" class="dash-subtab hidden space-y-4">
+                        <div class="flex flex-wrap items-center justify-between bg-gray-50 p-3 rounded-lg border gap-3 text-xs">
+                            <div class="flex items-center space-x-2">
+                                <label class="font-bold text-gray-700">Analisar Métrica:</label>
+                                <select id="subf-maq-metrica" onchange="renderizarDashBI()" class="p-1.5 border rounded font-semibold bg-white text-blue-700">
+                                    <option value="liq">Horas Líquidas Produzindo</option>
+                                    <option value="par">Horas de Parada (Total)</option>
+                                    <option value="man">Paradas por Manutenção (Horas)</option>
+                                    <option value="set">Paradas por Setup (Horas)</option>
+                                    <option value="sop">Paradas por Falta de Operador (Horas)</option>
+                                    <option value="pecas">Quantidade de Peças Produzidas</option>
+                                </select>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <label class="font-bold text-gray-700">Filtro de Máquina:</label>
+                                <select id="subf-maq-alvo" onchange="renderizarDashBI()" class="p-1.5 border rounded font-semibold bg-white">
+                                    <option value="TODAS">Comparar Todas Lado a Lado</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="relative h-80 w-full"><canvas id="chartMaquinas"></canvas></div>
+                    </div>
+
+                    <div id="bi-operadores" class="dash-subtab hidden space-y-4">
+                        <div class="flex flex-wrap items-center justify-between bg-gray-50 p-3 rounded-lg border gap-3 text-xs">
+                            <div class="flex items-center space-x-2">
+                                <label class="font-bold text-gray-700">Indicador do Operador:</label>
+                                <select id="subf-op-metrica" onchange="renderizarDashBI()" class="p-1.5 border rounded font-semibold bg-white text-purple-700">
+                                    <option value="liq">Horas Líquidas Trabalhadas</option>
+                                    <option value="pecas">Peças Produzidas (Volume)</option>
+                                    <option value="par">Tempo Parado na Máquina (Horas)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="relative h-80 w-full"><canvas id="chartOperadores"></canvas></div>
+                    </div>
+
+                    <div id="bi-paradas" class="dash-subtab hidden space-y-4">
+                        <div class="flex items-center justify-between bg-gray-50 p-3 rounded-lg border text-xs">
+                            <span class="font-bold text-red-800">Gráfico de Pareto: Quais motivos mais roubam horas da fábrica?</span>
+                            <select id="subf-par-maq" onchange="renderizarDashBI()" class="p-1.5 border rounded font-semibold bg-white">
+                                <option value="TODAS">Fábrica Inteira</option>
+                            </select>
+                        </div>
+                        <div class="relative h-80 w-full"><canvas id="chartPareto"></canvas></div>
+                    </div>
+
+                    <div id="bi-evolucao" class="dash-subtab hidden space-y-4">
+                        <p class="text-xs text-gray-500 font-semibold text-center">Linha do tempo comparando Horas Produzindo vs. Horas Paradas dia após dia</p>
+                        <div class="relative h-80 w-full"><canvas id="chartEvolucao"></canvas></div>
+                    </div>
+
+                </div>
+            </section>
+
+            <section id="form-registro" class="tab-content hidden space-y-6 max-w-5xl mx-auto">
+                <div class="border-b pb-3 flex justify-between items-center">
+                    <h2 class="text-2xl font-bold text-gray-800" id="titulo-form">Apontamento de Produção</h2>
+                    <button id="btn-cancelar-edicao" onclick="cancelarEdicao()" class="hidden bg-gray-500 text-white px-3 py-1 rounded text-xs font-bold">Cancelar Edição</button>
+                </div>
+                <form id="main-form" onsubmit="salvarRegistro(event, 'fechado')" class="bg-white p-6 rounded-xl shadow border space-y-6">
+                    <input type="hidden" id="reg-id" value="">
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="relative">
+                            <label class="block text-xs font-bold uppercase text-gray-700 mb-1">Máquina (Cód) *</label>
+                            <input type="text" id="reg-maq-cod" required class="w-full p-2.5 border rounded-lg focus:ring-2 outline-none text-sm" onkeyup="sugerir(this.value, DB.maq, 'reg-maq-nome', 'cod', 'nome')">
+                            <div id="reg-maq-nome" class="text-xs text-blue-600 font-bold mt-1 h-4"></div>
+                        </div>
+                        <div class="relative">
+                            <label class="block text-xs font-bold uppercase text-gray-700 mb-1">Operador (Crachá)</label>
+                            <input type="text" id="reg-op-cracha" class="w-full p-2.5 border rounded-lg focus:ring-2 outline-none text-sm" onkeyup="sugerir(this.value, DB.colab, 'reg-op-nome', 'cracha', 'nome')">
+                            <div id="reg-op-nome" class="text-xs text-blue-600 font-bold mt-1 h-4"></div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+                        <div class="md:col-span-1"><label class="block text-xs font-bold uppercase text-gray-700 mb-1">OS / OP *</label><input type="text" id="reg-os" required class="w-full p-2.5 border rounded-lg text-sm font-bold" onkeyup="preencherDadosOS(this.value)" onchange="preencherDadosOS(this.value)"></div>
+                        <div class="md:col-span-1"><label class="block text-xs font-bold uppercase text-gray-700 mb-1">Peça</label><input type="text" id="reg-peca" class="w-full p-2.5 border rounded-lg bg-gray-50 text-sm" readonly></div>
+                        <div class="md:col-span-1"><label class="block text-xs font-bold uppercase text-green-700 mb-1">Qtd. Peças</label><input type="number" id="reg-qtd-pecas" min="0" placeholder="0" class="w-full p-2.5 border border-green-400 rounded-lg text-sm font-bold bg-green-50/30"></div>
+                        <div class="md:col-span-1"><label class="block text-xs font-bold uppercase text-gray-700 mb-1">Cliente</label><input type="text" id="reg-cliente" class="w-full p-2.5 border rounded-lg bg-gray-50 text-sm" readonly></div>
+                        <div class="md:col-span-1"><label class="block text-xs font-bold uppercase text-gray-700 mb-1">Terno</label><input type="text" id="reg-terno" class="w-full p-2.5 border rounded-lg text-sm"></div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div><label class="block text-xs font-bold uppercase text-gray-700 mb-1">Posição</label>
+                            <select id="reg-posicao" class="w-full p-2.5 border rounded-lg text-sm"><option value="entrada">Entrada</option><option value="saida">Saída</option><option value="superior">Superior</option><option value="inferior">Inferior</option></select>
+                        </div>
+                        <div class="relative"><label class="block text-xs font-bold uppercase text-gray-700 mb-1">Atividade</label>
+                            <input type="text" id="reg-atividade" class="w-full p-2.5 border rounded-lg focus:ring-2 outline-none text-sm" onfocus="document.getElementById('sug-ativ').classList.remove('hidden')" onblur="setTimeout(()=>document.getElementById('sug-ativ').classList.add('hidden'), 200)">
+                            <div id="sug-ativ" class="absolute bg-white border rounded shadow-xl hidden max-h-40 overflow-y-auto z-50 w-full text-xs mt-1"></div>
+                        </div>
+                    </div>
+
+                    <hr>
+
+                    <div class="bg-blue-50/60 p-4 rounded-xl border border-blue-200 grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label class="block text-xs font-bold text-blue-900 uppercase mb-2">Início da Operação</label>
+                            <div class="flex space-x-2">
+                                <input type="date" id="reg-data-ini" required class="p-2 border rounded w-full text-sm font-semibold" onchange="calcularTempo()">
+                                <input type="time" id="reg-hora-ini" required class="p-2 border rounded w-full font-mono text-sm" onchange="calcularTempo()">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-blue-900 uppercase mb-2">Fim da Operação</label>
+                            <div class="flex space-x-2">
+                                <input type="date" id="reg-data-fim" class="p-2 border rounded w-full text-sm font-semibold" onchange="calcularTempo()">
+                                <input type="time" id="reg-hora-fim" class="p-2 border rounded w-full font-mono text-sm" onchange="calcularTempo()">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="bg-red-50/60 p-4 rounded-xl border border-red-200">
+                            <h3 class="font-bold text-red-900 mb-3 border-b border-red-200 pb-1 text-sm">Paradas Eventuais (HH:MM)</h3>
+                            <div class="space-y-3 text-xs font-semibold">
+                                <script>
+                                    const motivos = ['S/ Operador', 'S/ Serviço', 'Manutenção', 'Setup'];
+                                    motivos.forEach((m, i) => {
+                                        document.write(`
+                                            <div class="flex items-center justify-between">
+                                                <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" id="ev-cb-${i}" onchange="toggleHHMM('ev-box-${i}')"><span class="text-gray-800">${m}</span></label>
+                                                <div id="ev-box-${i}" class="hidden flex space-x-1 items-center">
+                                                    <input type="number" id="ev-h-${i}" min="0" placeholder="0h" class="w-14 p-1 border rounded text-center font-mono" onchange="calcularTempo()">
+                                                    <span>:</span>
+                                                    <input type="number" id="ev-m-${i}" min="0" max="59" placeholder="0m" class="w-14 p-1 border rounded text-center font-mono" onchange="calcularTempo()">
+                                                </div>
+                                            </div>
+                                        `);
+                                    });
+                                </script>
+                                <div class="flex items-center justify-between mt-2">
+                                    <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" id="ev-cb-out" onchange="toggleHHMM('ev-box-out', true)"><span class="text-gray-800">Outro:</span></label>
+                                    <input type="text" id="ev-desc-out" class="hidden w-1/3 p-1 border rounded text-xs" placeholder="Motivo">
+                                    <div id="ev-box-out" class="hidden flex space-x-1 items-center">
+                                        <input type="number" id="ev-h-out" min="0" placeholder="0h" class="w-14 p-1 border rounded text-center font-mono" onchange="calcularTempo()">
+                                        <span>:</span>
+                                        <input type="number" id="ev-m-out" min="0" max="59" placeholder="0m" class="w-14 p-1 border rounded text-center font-mono" onchange="calcularTempo()">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-orange-50/60 p-4 rounded-xl border border-orange-200">
+                            <h3 class="font-bold text-orange-900 mb-3 border-b border-orange-200 pb-1 text-sm">Paradas de Rotina Padrão</h3>
+                            <div class="grid grid-cols-2 gap-3 text-xs font-semibold">
+                                <label class="cursor-pointer"><input type="checkbox" id="cb-almoco" class="rot-chk" onchange="calcularTempo()"> Almoço (<span id="t-almoco">1h 00m</span>)</label>
+                                <label class="cursor-pointer"><input type="checkbox" id="cb-limpeza" class="rot-chk" onchange="calcularTempo()"> Limpeza (<span id="t-limpeza">0h 15m</span>)</label>
+                                <label class="cursor-pointer"><input type="checkbox" id="cb-banheiro" class="rot-chk" onchange="calcularTempo()"> Banheiro (<span id="t-banheiro">0h 10m</span>)</label>
+                                <label class="cursor-pointer"><input type="checkbox" id="cb-cafe" class="rot-chk" onchange="calcularTempo()"> Café (<span id="t-cafe">0h 15m</span>)</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="p-4 bg-gray-800 text-white rounded-xl flex flex-col md:flex-row justify-between md:items-center shadow-lg">
+                        <div><p class="text-xs text-gray-400 uppercase font-bold">Cálculo de Eficiência Real (Líquido)</p></div>
+                        <span id="txt-resultado" class="text-3xl font-mono font-bold mt-2 md:mt-0 text-green-400">00h 00m</span>
+                    </div>
+
+                    <div class="flex flex-col md:flex-row gap-4">
+                        <button type="submit" id="btn-fechar-os" class="flex-1 bg-green-600 text-white py-3 rounded-lg font-bold hover:bg-green-700 shadow">Salvar e Finalizar Registro</button>
+                        <button type="button" onclick="salvarRegistro(event, 'aberto')" id="btn-abrir-os" class="flex-1 bg-yellow-500 text-white py-3 rounded-lg font-bold hover:bg-yellow-600 shadow">Salvar OP em Aberto</button>
+                    </div>
+                </form>
+            </section>
+
+            <section id="registros-abertos" class="tab-content hidden space-y-6">
+                <h2 class="text-2xl font-bold border-b pb-3 text-gray-800">Operações Pendentes de Finalização</h2>
+                <div class="bg-white rounded-xl shadow border overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead class="bg-gray-800 text-white uppercase">
+                            <tr><th class="p-3 border">Máquina</th><th class="p-3 border">OS</th><th class="p-3 border">Peça</th><th class="p-3 border">Início</th><th class="p-3 border text-center">Ação</th></tr>
+                        </thead>
+                        <tbody id="tbl-abertos" class="divide-y text-gray-700 font-medium"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="relatorios" class="tab-content hidden space-y-6">
+                <h2 class="text-2xl font-bold border-b pb-3 text-gray-800">Pesquisa Avançada e Exportação de Planilhas</h2>
+                <div class="bg-white p-4 rounded-xl shadow border space-y-3">
+                    <p class="text-xs font-bold text-gray-500 uppercase">Filtros de Busca na Base</p>
+                    <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 text-xs items-end">
+                        <div><label>Data Início</label><input type="date" id="filtro-dt-ini" class="w-full p-1.5 border rounded"></div>
+                        <div><label>Data Fim</label><input type="date" id="filtro-dt-fim" class="w-full p-1.5 border rounded"></div>
+                        <div><label>Máquina</label><input type="text" id="filtro-mq" class="w-full p-1.5 border rounded" placeholder="Ex: M-01"></div>
+                        <div><label>Operador</label><input type="text" id="filtro-op" class="w-full p-1.5 border rounded" placeholder="Crachá"></div>
+                        <div><label>OS / OP</label><input type="text" id="filtro-os" class="w-full p-1.5 border rounded" placeholder="OP"></div>
+                        <div><label>Peça</label><input type="text" id="filtro-pc" class="w-full p-1.5 border rounded" placeholder="Peça"></div>
+                        <button onclick="gerarRelatorioTabela()" class="bg-blue-600 text-white p-1.5 rounded font-bold w-full hover:bg-blue-700">🔍 Filtrar</button>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-xl shadow border">
+                    <div class="flex justify-between items-center mb-3">
+                        <p class="font-bold text-sm text-gray-800">Registros Históricos</p>
+                        <div class="flex space-x-2">
+                            <button onclick="gerarExcelTabela()" class="bg-green-600 text-white px-3 py-1.5 rounded text-xs font-bold shadow hover:bg-green-700">📥 Exportar Excel</button>
+                            <button onclick="gerarPDFTabela()" class="bg-red-600 text-white px-3 py-1.5 rounded text-xs font-bold shadow hover:bg-red-700">📄 Gerar PDF Tabela</button>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto border rounded-lg" id="area-impressao-tabela">
+                        <table class="w-full text-left text-xs border-collapse" id="tbl-relatorio">
+                            <thead class="bg-gray-800 text-white uppercase">
+                                <tr>
+                                    <th class="p-2 border">Início</th><th class="p-2 border">Fim</th><th class="p-2 border">Máq</th><th class="p-2 border">Op</th><th class="p-2 border">OS</th><th class="p-2 border">Peça</th><th class="p-2 border text-center">Qtd</th><th class="p-2 border text-red-600">Paradas</th><th class="p-2 border bg-blue-900">Líquido</th><th class="p-2 border bg-gray-900 acoes-col" data-html2canvas-ignore>Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbl-corpo-rel" class="divide-y text-gray-700"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <section id="cadastro-maquina" class="tab-content hidden space-y-6 max-w-4xl mx-auto"><h2 class="text-2xl font-bold border-b pb-3">Cadastro de Máquinas</h2><div class="bg-white p-4 rounded-xl shadow border flex gap-2 items-end"><input type="hidden" id="idx-maq"><div class="flex-1"><label class="block text-xs font-bold">Código da Máquina *</label><input type="text" id="cad-maq-cod" class="w-full p-2 border rounded text-sm"></div><div class="flex-1"><label class="block text-xs font-bold">Descrição</label><input type="text" id="cad-maq-nom" class="w-full p-2 border rounded text-sm"></div><button onclick="salvarMaq()" class="bg-blue-600 text-white px-4 py-2 rounded font-bold text-sm">Salvar</button></div><table class="w-full bg-white rounded shadow text-sm"><tbody id="tbl-maq" class="divide-y"></tbody></table></section>
+
+            <section id="cadastro-colaborador" class="tab-content hidden space-y-6 max-w-4xl mx-auto"><h2 class="text-2xl font-bold border-b pb-3">Cadastro de Operadores</h2><div class="bg-white p-4 rounded-xl shadow border flex gap-2 items-end"><input type="hidden" id="idx-col"><div class="flex-1"><label class="block text-xs font-bold">Nº Crachá *</label><input type="text" id="cad-col-cra" class="w-full p-2 border rounded text-sm"></div><div class="flex-1"><label class="block text-xs font-bold">Nome Completo</label><input type="text" id="cad-col-nom" class="w-full p-2 border rounded text-sm"></div><button onclick="salvarCol()" class="bg-blue-600 text-white px-4 py-2 rounded font-bold text-sm">Salvar</button></div><table class="w-full bg-white rounded shadow text-sm"><tbody id="tbl-col" class="divide-y"></tbody></table></section>
+
+            <section id="cadastro-os" class="tab-content hidden space-y-6 max-w-4xl mx-auto"><h2 class="text-2xl font-bold border-b pb-3">Cadastro de OS/OP e Peças</h2><div class="bg-white p-4 rounded-xl shadow border space-y-3"><input type="hidden" id="idx-os"><div class="grid grid-cols-3 gap-2"><div><label class="block text-xs font-bold">OS / OP</label><input type="text" id="cad-os-cod" class="w-full p-2 border rounded text-sm"></div><div><label class="block text-xs font-bold">Nome da Peça</label><input type="text" id="cad-os-pec" class="w-full p-2 border rounded text-sm"></div><div><label class="block text-xs font-bold">Cliente</label><input type="text" id="cad-os-cli" class="w-full p-2 border rounded text-sm"></div></div><div><label class="block text-xs font-bold">Atividades (Separe por vírgula)</label><input type="text" id="cad-os-ati" class="w-full p-2 border rounded text-sm"></div><button onclick="salvarOSCad()" class="w-full bg-blue-600 text-white px-4 py-2 rounded font-bold text-sm">Salvar OS / Peça</button></div><table class="w-full bg-white rounded shadow text-sm"><tbody id="tbl-os-cad" class="divide-y"></tbody></table></section>
+            
+            <section id="config" class="tab-content hidden space-y-6 max-w-4xl mx-auto"><h2 class="text-2xl font-bold border-b pb-3">Configurações Base</h2><div class="bg-white p-5 rounded-xl shadow border space-y-4"><h3 class="font-bold text-blue-800 border-b pb-1 text-sm">Turnos de Trabalho</h3><div id="lista-turnos" class="space-y-2 text-xs font-semibold"></div><div class="flex space-x-2 items-end text-xs"><div><label>Entrada</label><input type="time" id="tn-in" class="p-2 border rounded w-32"></div><div><label>Saída</label><input type="time" id="tn-out" class="p-2 border rounded w-32"></div><button onclick="addTurno()" class="bg-blue-600 text-white px-4 py-2 rounded font-bold">Add Turno</button></div></div><div class="bg-white p-5 rounded-xl shadow border space-y-4"><h3 class="font-bold text-orange-800 border-b pb-1 text-sm">Tempos de Rotina Padrão (Minutos)</h3><div class="grid grid-cols-4 gap-2 text-xs font-semibold"><div><label>Almoço</label><input type="number" id="cfg-alm" class="w-full p-2 border rounded"></div><div><label>Limpeza</label><input type="number" id="cfg-lim" class="w-full p-2 border rounded"></div><div><label>Banheiro</label><input type="number" id="cfg-ban" class="w-full p-2 border rounded"></div><div><label>Café</label><input type="number" id="cfg-caf" class="w-full p-2 border rounded"></div></div><button onclick="salvarRotinas()" class="bg-orange-600 text-white px-4 py-2 rounded font-bold text-xs">Salvar Rotinas</button></div></section>
+
+        </main>
+    </div>
+
+    <script>
+        // CONFIGURAÇÃO DO FIREBASE (NUVEM)
+        const firebaseConfig = {
+            apiKey: "AIzaSyDtsEuE9USM76gWrRcZLAqfuRjvbXcoldc",
+            authDomain: "thermic-oee.firebaseapp.com",
+            databaseURL: "https://thermic-oee-default-rtdb.firebaseio.com",
+            projectId: "thermic-oee",
+            storageBucket: "thermic-oee.firebasestorage.app",
+            messagingSenderId: "251783880740",
+            appId: "1:251783880740:web:9dfb55784cc68be4bd38b1"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        // O DB começa vazio e será preenchido milissegundos depois pela nuvem
+        let DB = { 
+            colab: [], maq: [], os: [], regs: [], 
+            turnos: [{in:'07:00', out:'17:15'}, {in:'17:15', out:'03:00'}], 
+            rotinas: {almoco: 60, limpeza: 15, banheiro: 10, cafe: 15} 
+        };
+
+        let activeBiTab = 'bi-geral';
+        let charts = { maq: null, op: null, par: null, evo: null };
+
+        window.onload = () => {
+            const hg = new Date();
+            document.getElementById('reg-data-ini').valueAsDate = hg;
+            document.getElementById('reg-data-fim').valueAsDate = hg;
+            
+            let dt30 = new Date(); dt30.setDate(dt30.getDate() - 30);
+            document.getElementById('dash-dt-ini').valueAsDate = dt30;
+            document.getElementById('dash-dt-fim').valueAsDate = hg;
+
+            // OUVINTE DA NUVEM: Fica "escutando" as mudanças em tempo real
+            db.ref('thermic_data').on('value', (snapshot) => {
+                const data = snapshot.val();
+                if(data) {
+                    DB.colab = data.colab || [];
+                    DB.maq = data.maq || [];
+                    DB.os = data.os || [];
+                    DB.regs = data.regs || [];
+                    DB.turnos = data.turnos || [{in:'07:00', out:'17:15'}, {in:'17:15', out:'03:00'}];
+                    DB.rotinas = data.rotinas || {almoco: 60, limpeza: 15, banheiro: 10, cafe: 15};
+                }
+                atualizarTelas(); // Atualiza a tela automaticamente
+            });
+        };
+
+        // FUNÇÃO PARA ENVIAR TUDO PRA NUVEM
+        function salvarNaNuvem() { db.ref('thermic_data').set(DB); }
+
+        function login() { document.getElementById('login-screen').classList.add('hidden'); document.getElementById('app-container').classList.remove('hidden'); showTab('dashboard'); }
+        function toggleMenu() { document.getElementById('sidebar').classList.toggle('-translate-x-full'); }
+        function showTab(t) { 
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden')); 
+            document.getElementById(t).classList.remove('hidden');
+            document.querySelectorAll('aside nav button').forEach(b => b.classList.remove('active-tab'));
+            document.getElementById('btn-'+t)?.classList.add('active-tab');
+            if(window.innerWidth < 768) document.getElementById('sidebar').classList.add('-translate-x-full');
+            if(t === 'dashboard') renderizarDashBI();
+            atualizarTelas();
+        }
+
+        function showDashTab(tabId) {
+            activeBiTab = tabId;
+            document.querySelectorAll('.dash-subtab').forEach(el => el.classList.add('hidden'));
+            document.querySelectorAll('#dashboard button[id^="btn-bi-"]').forEach(btn => btn.classList.remove('active-subtab'));
+            document.getElementById(tabId).classList.remove('hidden');
+            document.getElementById('btn-' + tabId)?.classList.add('active-subtab');
+            renderizarDashBI();
+        }
+
+        // MOTOR DE BI INDUSTRIAL E MULTI-FILTROS
+        function renderizarDashBI() {
+            const dIni = document.getElementById('dash-dt-ini').value;
+            const dFim = document.getElementById('dash-dt-fim').value;
+
+            const regs = DB.regs.filter(r => r.status === 'fechado' && (!dIni || r.dIn >= dIni) && (!dFim || r.dOut <= dFim));
+
+            const selMaq = document.getElementById('subf-maq-alvo');
+            const selParMaq = document.getElementById('subf-par-maq');
+            let maqsUnicas = [...new Set(DB.maq.map(m => m.cod))];
+            
+            let opts = '<option value="TODAS">Comparar Todas Lado a Lado</option>' + maqsUnicas.map(m => `<option value="${m}">${m}</option>`).join('');
+            if(selMaq.innerHTML !== opts) selMaq.innerHTML = opts;
+            if(selParMaq.innerHTML !== opts.replace('Comparar Todas Lado a Lado', 'Fábrica Inteira')) selParMaq.innerHTML = opts.replace('Comparar Todas Lado a Lado', 'Fábrica Inteira');
+
+            Chart.defaults.font.family = 'sans-serif';
+
+            if (activeBiTab === 'bi-geral') {
+                let mLiq = 0, mPar = 0, pTot = 0;
+                let matriz = {};
+
+                regs.forEach(r => {
+                    mLiq += r.minutosLiquidos; mPar += r.minutosParadasTotais; pTot += (Number(r.qtdPecas)||0);
+                    if(!matriz[r.maq]) matriz[r.maq] = { liq:0, par:0, man:0, set:0, sop:0, pecas:0 };
+                    matriz[r.maq].liq += r.minutosLiquidos;
+                    matriz[r.maq].par += r.minutosParadasTotais;
+                    matriz[r.maq].man += (r.pManutencao||0);
+                    matriz[r.maq].set += (r.pSetup||0);
+                    matriz[r.maq].sop += (r.pSOperador||0);
+                    matriz[r.maq].pecas += (Number(r.qtdPecas)||0);
+                });
+
+                document.getElementById('kpi-liq').innerText = (mLiq/60).toFixed(1) + 'h';
+                document.getElementById('kpi-par').innerText = (mPar/60).toFixed(1) + 'h';
+                document.getElementById('kpi-pecas').innerText = pTot + ' und';
+                let oee = (mLiq + mPar) > 0 ? ((mLiq / (mLiq + mPar)) * 100).toFixed(0) : 0;
+                document.getElementById('kpi-oee').innerText = oee + '%';
+
+                document.getElementById('tbl-matriz-maquinas').innerHTML = Object.keys(matriz).map(m => {
+                    let d = matriz[m];
+                    let ef = (d.liq + d.par) > 0 ? ((d.liq / (d.liq + d.par)) * 100).toFixed(0) : 0;
+                    return `<tr class="hover:bg-gray-50"><td class="p-2.5 border font-bold">${m}</td><td class="p-2.5 border bg-blue-50/50 font-bold text-blue-800">${(d.liq/60).toFixed(1)}h</td><td class="p-2.5 border">${(d.par/60).toFixed(1)}h</td><td class="p-2.5 border text-red-600">${(d.man/60).toFixed(1)}h</td><td class="p-2.5 border text-orange-600">${(d.set/60).toFixed(1)}h</td><td class="p-2.5 border text-amber-700">${(d.sop/60).toFixed(1)}h</td><td class="p-2.5 border font-bold text-green-700">${d.pecas}</td><td class="p-2.5 border text-right font-black ${ef>=70?'text-green-600':'text-red-500'}">${ef}%</td></tr>`;
+                }).join('') || '<tr><td colspan="8" class="p-4 text-center">Sem dados no período</td></tr>';
+            }
+
+            else if (activeBiTab === 'bi-maquinas') {
+                const met = document.getElementById('subf-maq-metrica').value;
+                const alvo = document.getElementById('subf-maq-alvo').value;
+                let dataMap = {};
+
+                regs.forEach(r => {
+                    if(alvo !== 'TODAS' && r.maq !== alvo) return;
+                    let chave = alvo === 'TODAS' ? r.maq : r.os;
+                    let val = 0;
+                    if(met === 'liq') val = r.minutosLiquidos/60;
+                    else if(met === 'par') val = r.minutosParadasTotais/60;
+                    else if(met === 'man') val = (r.pManutencao||0)/60;
+                    else if(met === 'set') val = (r.pSetup||0)/60;
+                    else if(met === 'sop') val = (r.pSOperador||0)/60;
+                    else if(met === 'pecas') val = Number(r.qtdPecas)||0;
+                    dataMap[chave] = (dataMap[chave]||0) + val;
+                });
+
+                if(charts.maq) charts.maq.destroy();
+                charts.maq = new Chart(document.getElementById('chartMaquinas'), {
+                    type: 'bar',
+                    data: { labels: Object.keys(dataMap), datasets: [{ label: alvo==='TODAS'?'Comparativo Geral':'Detalhe por Ordem de Serviço', data: Object.values(dataMap), backgroundColor: met==='pecas'?'#10b981':'#2563eb', borderRadius: 4 }] },
+                    options: { responsive: true, maintainAspectRatio: false }
+                });
+            }
+
+            else if (activeBiTab === 'bi-operadores') {
+                const met = document.getElementById('subf-op-metrica').value;
+                let opMap = {};
+                regs.forEach(r => {
+                    let val = met==='liq' ? r.minutosLiquidos/60 : (met==='pecas' ? (Number(r.qtdPecas)||0) : r.minutosParadasTotais/60);
+                    opMap[r.op] = (opMap[r.op]||0) + val;
+                });
+                if(charts.op) charts.op.destroy();
+                charts.op = new Chart(document.getElementById('chartOperadores'), {
+                    type: 'bar',
+                    data: { labels: Object.keys(opMap), datasets: [{ label: 'Desempenho por Operador', data: Object.values(opMap), backgroundColor: '#8b5cf6', borderRadius: 4 }] },
+                    options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false }
+                });
+            }
+
+            else if (activeBiTab === 'bi-paradas') {
+                const alvo = document.getElementById('subf-par-maq').value;
+                let pMan = 0, pSet = 0, pSop = 0, pRot = 0;
+                regs.forEach(r => {
+                    if(alvo !== 'TODAS' && r.maq !== alvo) return;
+                    pMan += (r.pManutencao||0); pSet += (r.pSetup||0); pSop += (r.pSOperador||0);
+                    pRot += r.minutosParadasTotais - (r.pManutencao||0) - (r.pSetup||0) - (r.pSOperador||0);
+                });
+                if(charts.par) charts.par.destroy();
+                charts.par = new Chart(document.getElementById('chartPareto'), {
+                    type: 'doughnut',
+                    data: { labels: ['Manutenção', 'Setup', 'Falta Operador', 'Rotina/Outros'], datasets: [{ data: [(pMan/60).toFixed(1), (pSet/60).toFixed(1), (pSop/60).toFixed(1), (pRot>0?pRot/60:0).toFixed(1)], backgroundColor: ['#ef4444', '#f97316', '#eab308', '#64748b'] }] },
+                    options: { responsive: true, maintainAspectRatio: false }
+                });
+            }
+
+            else if (activeBiTab === 'bi-evolucao') {
+                let evoMap = {};
+                regs.forEach(r => evoMap[r.dIn] = (evoMap[r.dIn]||0) + (r.minutosLiquidos/60));
+                let dts = Object.keys(evoMap).sort();
+                if(charts.evo) charts.evo.destroy();
+                charts.evo = new Chart(document.getElementById('chartEvolucao'), {
+                    type: 'line',
+                    data: { labels: dts, datasets: [{ label: 'Horas Produzidas / Dia', data: dts.map(d=>evoMap[d]), borderColor: '#10b981', fill: true, backgroundColor: 'rgba(16, 185, 129, 0.1)', tension: 0.3 }] },
+                    options: { responsive: true, maintainAspectRatio: false }
+                });
+            }
+        }
+
+        function exportarGraficoPDF() {
+            html2pdf().set({ margin: 10, filename: 'RaioX_Industrial_Thermic.pdf', image: { type: 'jpeg', quality: 1 }, html2canvas: { scale: 2 }, jsPDF: { orientation: 'landscape' } }).from(document.getElementById('area-graficos-pdf')).save();
+        }
+
+        // --- CÁLCULO DE TEMPOS E TURNOS ---
+        function converteMinutosParaString(m) { return `${String(Math.floor(m/60)).padStart(2,'0')}h ${String(m%60).padStart(2,'0')}m`; }
+        function estaNoTurno(horaStr) {
+            if(DB.turnos.length === 0) return true;
+            for(let t of DB.turnos) {
+                if(t.in <= t.out) { if(horaStr >= t.in && horaStr < t.out) return true; } 
+                else { if(horaStr >= t.in || horaStr < t.out) return true; }
+            }
+            return false;
+        }
+
+        function calcularTempo() {
+            const dI = document.getElementById('reg-data-ini').value, hI = document.getElementById('reg-hora-ini').value;
+            const dF = document.getElementById('reg-data-fim').value, hF = document.getElementById('reg-hora-fim').value;
+            if(!dI || !hI || !dF || !hF) return null;
+            let dtIn = new Date(`${dI}T${hI}:00`), dtOut = new Date(`${dF}T${hF}:00`);
+            if(dtOut < dtIn) return null;
+
+            let uteis = 0, cur = new Date(dtIn);
+            while(cur < dtOut) {
+                let hm = `${String(cur.getHours()).padStart(2,'0')}:${String(cur.getMinutes()).padStart(2,'0')}`;
+                if(estaNoTurno(hm)) uteis++; cur.setMinutes(cur.getMinutes() + 1);
+            }
+
+            let pMan = (Number(document.getElementById('ev-h-2').value||0)*60) + Number(document.getElementById('ev-m-2').value||0);
+            let pSet = (Number(document.getElementById('ev-h-3').value||0)*60) + Number(document.getElementById('ev-m-3').value||0);
+            let pSop = (Number(document.getElementById('ev-h-0').value||0)*60) + Number(document.getElementById('ev-m-0').value||0);
+            let pSrv = (Number(document.getElementById('ev-h-1').value||0)*60) + Number(document.getElementById('ev-m-1').value||0);
+            let pOut = (Number(document.getElementById('ev-h-out').value||0)*60) + Number(document.getElementById('ev-m-out').value||0);
+            
+            let pRot = 0;
+            ['almoco','limpeza','banheiro','cafe'].forEach(k => { if(document.getElementById(`cb-${k}`).checked) pRot += Number(DB.rotinas[k]); });
+
+            let parTot = pMan + pSet + pSop + pSrv + pOut + pRot;
+            let liq = uteis - parTot; if(liq < 0) liq = 0;
+
+            document.getElementById('txt-resultado').innerText = converteMinutosParaString(liq);
+            return { liq, parTot, pMan, pSet, pSop };
+        }
+
+        function salvarRegistro(e, status) {
+            e.preventDefault();
+            const id = document.getElementById('reg-id').value || Date.now().toString();
+            if(status === 'fechado' && (!document.getElementById('reg-data-fim').value || !document.getElementById('reg-hora-fim').value)) return alert("Preencha Data e Hora Final para fechar.");
+            let calc = status === 'fechado' ? calcularTempo() : { liq: 0, parTot: 0, pMan: 0, pSet: 0, pSop: 0 };
+            if (status === 'fechado' && !calc) return alert("Erro no intervalo de datas.");
+
+            const req = {
+                id, status, maq: document.getElementById('reg-maq-cod').value, op: document.getElementById('reg-op-cracha').value,
+                os: document.getElementById('reg-os').value, peca: document.getElementById('reg-peca').value,
+                qtdPecas: document.getElementById('reg-qtd-pecas').value || 0, cli: document.getElementById('reg-cliente').value,
+                ter: document.getElementById('reg-terno').value, pos: document.getElementById('reg-posicao').value, ati: document.getElementById('reg-atividade').value,
+                dIn: document.getElementById('reg-data-ini').value, hIn: document.getElementById('reg-hora-ini').value,
+                dOut: document.getElementById('reg-data-fim').value, hOut: document.getElementById('reg-hora-fim').value,
+                tParadaFormat: converteMinutosParaString(calc ? calc.parTot : 0), tLiqFormat: converteMinutosParaString(calc ? calc.liq : 0),
+                minutosLiquidos: calc ? calc.liq : 0, minutosParadasTotais: calc ? calc.parTot : 0,
+                pManutencao: calc ? calc.pMan : 0, pSetup: calc ? calc.pSet : 0, pSOperador: calc ? calc.pSop : 0
+            };
+
+            const idx = DB.regs.findIndex(x => x.id === id); if(idx > -1) DB.regs[idx] = req; else DB.regs.push(req);
+            salvarNaNuvem(); // Envia para o Firebase
+            alert(status === 'aberto' ? "OP em Aberto Salva na Nuvem." : "Operação Finalizada e Salva!"); cancelarEdicao();
+        }
+
+        // AUXILIARES E UI
+        function sugerir(v, arr, elId, key, name) { const f = arr.find(x => x[key].toLowerCase() === v.trim().toLowerCase()); document.getElementById(elId).innerText = f ? f[name] : ''; }
+        function preencherDadosOS(v) {
+            const f = DB.os.find(x => x.cod.toLowerCase() === v.trim().toLowerCase());
+            document.getElementById('reg-peca').value = f ? (f.peca || '') : ''; document.getElementById('reg-cliente').value = f ? (f.cliente || '') : '';
+            const divAt = document.getElementById('sug-ativ');
+            if(f && f.atividades) { divAt.innerHTML = f.atividades.map(a => `<div onmousedown="document.getElementById('reg-atividade').value='${a}'" class="p-2 border-b cursor-pointer hover:bg-gray-100">${a}</div>`).join(''); } else divAt.innerHTML = '<div class="p-2 text-gray-400">Sem atividades</div>';
+        }
+        function toggleHHMM(id, showDesc = false) { document.getElementById(id).classList.toggle('hidden'); if(showDesc) document.getElementById('ev-desc-out').classList.toggle('hidden'); calcularTempo(); }
+        function cancelarEdicao() { document.getElementById('main-form').reset(); document.getElementById('reg-id').value = ''; document.getElementById('titulo-form').innerText = "Apontamento de Produção"; document.getElementById('btn-cancelar-edicao').classList.add('hidden'); document.getElementById('reg-data-ini').valueAsDate = new Date(); document.getElementById('txt-resultado').innerText = "00h 00m"; atualizarTelas(); }
+
+        function gerarRelatorioTabela() {
+            const di = document.getElementById('filtro-dt-ini').value, df = document.getElementById('filtro-dt-fim').value, mq = document.getElementById('filtro-mq').value.toLowerCase(), op = document.getElementById('filtro-op').value.toLowerCase(), os = document.getElementById('filtro-os').value.toLowerCase(), pc = document.getElementById('filtro-pc').value.toLowerCase();
+            let trs = '';
+            DB.regs.filter(x => x.status === 'fechado').forEach(r => {
+                if(di && r.dIn < di) return; if(df && r.dOut > df) return; if(mq && !r.maq.toLowerCase().includes(mq)) return; if(op && !r.op.toLowerCase().includes(op)) return; if(os && !r.os.toLowerCase().includes(os)) return; if(pc && (!r.peca || !r.peca.toLowerCase().includes(pc))) return;
+                trs += `<tr class="hover:bg-gray-50"><td class="p-2 border font-mono">${r.dIn}<br>${r.hIn}</td><td class="p-2 border font-mono">${r.dOut}<br>${r.hOut}</td><td class="p-2 border font-bold">${r.maq}</td><td class="p-2 border">${r.op}</td><td class="p-2 border font-bold text-blue-800">${r.os}</td><td class="p-2 border">${r.peca||'-'}</td><td class="p-2 border text-center font-bold text-green-700">${r.qtdPecas||0}</td><td class="p-2 border text-red-600 font-mono">${r.tParadaFormat}</td><td class="p-2 border bg-blue-50 text-blue-700 font-bold font-mono">${r.tLiqFormat}</td><td class="p-2 border text-center acoes-col" data-html2canvas-ignore><button onclick="apagarRegistro('${r.id}')">🗑️</button></td></tr>`;
+            });
+            document.getElementById('tbl-corpo-rel').innerHTML = trs || '<tr><td colspan="10" class="p-4 text-center">Nenhum registro.</td></tr>';
+        }
+
+        function gerarExcelTabela() { let ws = XLSX.utils.table_to_sheet(document.getElementById('tbl-relatorio')); let wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Tabela"); XLSX.writeFile(wb, "Tabela_Producao.xlsx"); }
+        function gerarPDFTabela() { html2pdf().set({margin:10, filename:'Tabela_OEE.pdf', jsPDF:{orientation:'landscape'}}).from(document.getElementById('area-impressao-tabela')).save(); }
+        
+        function apagarRegistro(id) { 
+            if(confirm("Apagar registro?")) { 
+                DB.regs = DB.regs.filter(x => x.id !== id); 
+                salvarNaNuvem(); // Envia para o Firebase
+            } 
+        }
+
+        function atualizarTelas() {
+            document.getElementById('tbl-abertos').innerHTML = DB.regs.filter(x=>x.status==='aberto').map(x=>`<tr class="hover:bg-gray-50"><td class="p-3 border font-bold">${x.maq}</td><td class="p-3 border">${x.os}</td><td class="p-3 border text-xs">${x.peca}</td><td class="p-3 border font-mono text-xs">${x.dIn} <br>${x.hIn}</td><td class="p-3 border text-center"><button onclick="abrirParaEdicao('${x.id}')" class="bg-blue-500 text-white px-3 py-1 rounded text-xs font-bold w-full">Finalizar</button></td></tr>`).join('');
+            document.getElementById('tbl-col').innerHTML = DB.colab.map(x=>`<tr class="border-b"><td class="p-2">${x.cracha}</td><td class="p-2">${x.nome}</td></tr>`).join('');
+            document.getElementById('tbl-maq').innerHTML = DB.maq.map(x=>`<tr class="border-b"><td class="p-2">${x.cod}</td><td class="p-2">${x.nome}</td></tr>`).join('');
+            document.getElementById('tbl-os-cad').innerHTML = DB.os.map(x=>`<tr class="border-b"><td class="p-2 font-bold">${x.cod}</td><td class="p-2">${x.peca}</td><td class="p-2">${x.cliente}</td></tr>`).join('');
+            document.getElementById('lista-turnos').innerHTML = DB.turnos.map((t,i)=>`<div class="flex justify-between bg-gray-50 p-2 border rounded"><span>${t.in} às ${t.out}</span><button onclick="apagarTurno(${i})" class="text-red-500 font-bold">Excluir</button></div>`).join('');
+            
+            document.getElementById('cfg-alm').value = DB.rotinas.almoco; document.getElementById('cfg-lim').value = DB.rotinas.limpeza; document.getElementById('cfg-ban').value = DB.rotinas.banheiro; document.getElementById('cfg-caf').value = DB.rotinas.cafe;
+            document.getElementById('t-almoco').innerText = converteMinutosParaString(DB.rotinas.almoco); document.getElementById('t-limpeza').innerText = converteMinutosParaString(DB.rotinas.limpeza); document.getElementById('t-banheiro').innerText = converteMinutosParaString(DB.rotinas.banheiro); document.getElementById('t-cafe').innerText = converteMinutosParaString(DB.rotinas.cafe);
+            
+            const ab = DB.regs.filter(x=>x.status==='aberto'); const bg = document.getElementById('badge-abertos');
+            if(ab.length>0) { bg.innerText = ab.length; bg.classList.remove('hidden'); } else bg.classList.add('hidden');
+
+            if(!document.getElementById('dashboard').classList.contains('hidden')) renderizarDashBI();
+            if(!document.getElementById('relatorios').classList.contains('hidden')) gerarRelatorioTabela();
+        }
+
+        function abrirParaEdicao(id) { const r = DB.regs.find(x => x.id === id); if(!r) return; document.getElementById('reg-id').value = r.id; document.getElementById('titulo-form').innerText = "Finalizando Operação"; document.getElementById('btn-cancelar-edicao').classList.remove('hidden'); document.getElementById('reg-maq-cod').value = r.maq; preencherDadosOS(r.os); sugerir(r.maq, DB.maq, 'reg-maq-nome', 'cod', 'nome'); document.getElementById('reg-op-cracha').value = r.op; sugerir(r.op, DB.colab, 'reg-op-nome', 'cracha', 'nome'); document.getElementById('reg-os').value = r.os; document.getElementById('reg-peca').value = r.peca; document.getElementById('reg-qtd-pecas').value = r.qtdPecas||0; document.getElementById('reg-terno').value = r.ter; document.getElementById('reg-posicao').value = r.pos; document.getElementById('reg-atividade').value = r.ati; document.getElementById('reg-data-ini').value = r.dIn; document.getElementById('reg-hora-ini').value = r.hIn; if(r.dOut) document.getElementById('reg-data-fim').value = r.dOut; if(r.hOut) document.getElementById('reg-hora-fim').value = r.hOut; showTab('form-registro'); }
+        
+        // Cadastros salvando na nuvem
+        function salvarCol() { DB.colab.push({cracha: document.getElementById('cad-col-cra').value, nome: document.getElementById('cad-col-nom').value}); salvarNaNuvem(); document.getElementById('cad-col-cra').value=''; document.getElementById('cad-col-nom').value=''; alert('Operador Salvo!'); }
+        function salvarMaq() { DB.maq.push({cod: document.getElementById('cad-maq-cod').value, nome: document.getElementById('cad-maq-nom').value}); salvarNaNuvem(); document.getElementById('cad-maq-cod').value=''; document.getElementById('cad-maq-nom').value=''; alert('Máquina Salva!'); }
+        function salvarOSCad() { DB.os.push({cod: document.getElementById('cad-os-cod').value, peca: document.getElementById('cad-os-pec').value, cliente: document.getElementById('cad-os-cli').value, atividades: document.getElementById('cad-os-ati').value.split(',').map(x=>x.trim())}); salvarNaNuvem(); document.getElementById('cad-os-cod').value=''; alert('OS/Peça Salva!'); }
+        function addTurno() { DB.turnos.push({in: document.getElementById('tn-in').value, out: document.getElementById('tn-out').value}); salvarNaNuvem(); }
+        function apagarTurno(i) { DB.turnos.splice(i,1); salvarNaNuvem(); }
+        function salvarRotinas() { DB.rotinas = { almoco: document.getElementById('cfg-alm').value, limpeza: document.getElementById('cfg-lim').value, banheiro: document.getElementById('cfg-ban').value, cafe: document.getElementById('cfg-caf').value }; salvarNaNuvem(); alert('Rotinas salvas na nuvem!'); }
+    </script>
+</body>
+</html>
