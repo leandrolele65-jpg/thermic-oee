@@ -383,6 +383,7 @@
 
     <!-- MOTOR JAVASCRIPT INDUSTRIAL v5.1 (META VS ENTREGAS) -->
     <script>
+        // CONFIGURAÇÃO DO FIREBASE (NUVEM)
         const firebaseConfig = {
             apiKey: "AIzaSyDtsEuE9USM76gWrRcZLAqfuRjvbXcoldc",
             authDomain: "thermic-oee.firebaseapp.com",
@@ -467,19 +468,30 @@
             Chart.defaults.font.family = 'sans-serif';
 
             if (activeBiTab === 'bi-geral') {
-                let mLiq = 0, mPar = 0, pTot = 0;
+                let mLiq = 0, mPar = 0;
                 let matriz = {};
+                
+                // Variáveis para travar duplicidade de peças
+                let pecasUnicasGlobal = {};
 
                 regs.forEach(r => {
-                    mLiq += r.minutosLiquidos; mPar += r.minutosParadasTotais; pTot += (Number(r.qtdPecas)||0);
-                    if(!matriz[r.maq]) matriz[r.maq] = { liq:0, par:0, man:0, set:0, sop:0, pecas:0 };
+                    mLiq += r.minutosLiquidos; 
+                    mPar += r.minutosParadasTotais; 
+                    
+                    let chaveOS = (r.os && r.os.trim() !== "") ? r.os.toUpperCase() : r.id;
+                    pecasUnicasGlobal[chaveOS] = Math.max(pecasUnicasGlobal[chaveOS] || 0, Number(r.qtdPecas)||0);
+
+                    if(!matriz[r.maq]) matriz[r.maq] = { liq:0, par:0, man:0, set:0, sop:0, pecasUnicasMaq: {} };
                     matriz[r.maq].liq += r.minutosLiquidos;
                     matriz[r.maq].par += r.minutosParadasTotais;
                     matriz[r.maq].man += (r.pManutencao||0);
                     matriz[r.maq].set += (r.pSetup||0);
                     matriz[r.maq].sop += (r.pSOperador||0);
-                    matriz[r.maq].pecas += (Number(r.qtdPecas)||0);
+                    
+                    matriz[r.maq].pecasUnicasMaq[chaveOS] = Math.max(matriz[r.maq].pecasUnicasMaq[chaveOS] || 0, Number(r.qtdPecas)||0);
                 });
+
+                let pTot = Object.values(pecasUnicasGlobal).reduce((a,b) => a + b, 0);
 
                 document.getElementById('kpi-liq').innerText = (mLiq/60).toFixed(1) + 'h';
                 document.getElementById('kpi-par').innerText = (mPar/60).toFixed(1) + 'h';
@@ -490,7 +502,9 @@
                 document.getElementById('tbl-matriz-maquinas').innerHTML = Object.keys(matriz).map(m => {
                     let d = matriz[m];
                     let ef = (d.liq + d.par) > 0 ? ((d.liq / (d.liq + d.par)) * 100).toFixed(0) : 0;
-                    return `<tr class="hover:bg-gray-50"><td class="p-2.5 border font-bold">${m}</td><td class="p-2.5 border bg-blue-50/50 font-bold text-blue-800">${(d.liq/60).toFixed(1)}h</td><td class="p-2.5 border">${(d.par/60).toFixed(1)}h</td><td class="p-2.5 border text-red-600">${(d.man/60).toFixed(1)}h</td><td class="p-2.5 border text-orange-600">${(d.set/60).toFixed(1)}h</td><td class="p-2.5 border text-amber-700">${(d.sop/60).toFixed(1)}h</td><td class="p-2.5 border font-bold text-green-700">${d.pecas}</td><td class="p-2.5 border text-right font-black ${ef>=70?'text-green-600':'text-red-500'}">${ef}%</td></tr>`;
+                    let maqPecas = Object.values(d.pecasUnicasMaq).reduce((a,b) => a + b, 0);
+
+                    return `<tr class="hover:bg-gray-50"><td class="p-2.5 border font-bold">${m}</td><td class="p-2.5 border bg-blue-50/50 font-bold text-blue-800">${(d.liq/60).toFixed(1)}h</td><td class="p-2.5 border">${(d.par/60).toFixed(1)}h</td><td class="p-2.5 border text-red-600">${(d.man/60).toFixed(1)}h</td><td class="p-2.5 border text-orange-600">${(d.set/60).toFixed(1)}h</td><td class="p-2.5 border text-amber-700">${(d.sop/60).toFixed(1)}h</td><td class="p-2.5 border font-bold text-green-700">${maqPecas}</td><td class="p-2.5 border text-right font-black ${ef>=70?'text-green-600':'text-red-500'}">${ef}%</td></tr>`;
                 }).join('') || '<tr><td colspan="8" class="p-4 text-center">Sem dados no período</td></tr>';
             }
 
@@ -502,20 +516,35 @@
                 regs.forEach(r => {
                     if(alvo !== 'TODAS' && r.maq !== alvo) return;
                     let chave = alvo === 'TODAS' ? r.maq : r.os;
-                    let val = 0;
-                    if(met === 'liq') val = r.minutosLiquidos/60;
-                    else if(met === 'par') val = r.minutosParadasTotais/60;
-                    else if(met === 'man') val = (r.pManutencao||0)/60;
-                    else if(met === 'set') val = (r.pSetup||0)/60;
-                    else if(met === 'sop') val = (r.pSOperador||0)/60;
-                    else if(met === 'pecas') val = Number(r.qtdPecas)||0;
-                    dataMap[chave] = (dataMap[chave]||0) + val;
+                    
+                    if(met === 'pecas') {
+                        let osChave = r.os || r.id;
+                        if(!dataMap[chave]) dataMap[chave] = {};
+                        dataMap[chave][osChave] = Math.max(dataMap[chave][osChave] || 0, Number(r.qtdPecas)||0);
+                    } else {
+                        let val = 0;
+                        if(met === 'liq') val = r.minutosLiquidos/60;
+                        else if(met === 'par') val = r.minutosParadasTotais/60;
+                        else if(met === 'man') val = (r.pManutencao||0)/60;
+                        else if(met === 'set') val = (r.pSetup||0)/60;
+                        else if(met === 'sop') val = (r.pSOperador||0)/60;
+                        dataMap[chave] = (dataMap[chave]||0) + val;
+                    }
                 });
+
+                let finalData = {};
+                if(met === 'pecas') {
+                    Object.keys(dataMap).forEach(k => {
+                        finalData[k] = Object.values(dataMap[k]).reduce((a,b)=>a+b, 0);
+                    });
+                } else {
+                    finalData = dataMap;
+                }
 
                 if(charts.maq) charts.maq.destroy();
                 charts.maq = new Chart(document.getElementById('chartMaquinas'), {
                     type: 'bar',
-                    data: { labels: Object.keys(dataMap), datasets: [{ label: alvo==='TODAS'?'Comparativo Geral':'Detalhe por Ordem de Serviço', data: Object.values(dataMap), backgroundColor: met==='pecas'?'#10b981':'#2563eb', borderRadius: 4 }] },
+                    data: { labels: Object.keys(finalData), datasets: [{ label: alvo==='TODAS'?'Comparativo Geral':'Detalhe por Ordem de Serviço', data: Object.values(finalData), backgroundColor: met==='pecas'?'#10b981':'#2563eb', borderRadius: 4 }] },
                     options: { responsive: true, maintainAspectRatio: false }
                 });
             }
@@ -525,6 +554,7 @@
                 let opMap = {};
                 regs.forEach(r => {
                     let val = met==='liq' ? r.minutosLiquidos/60 : (met==='pecas' ? (Number(r.qtdPecas)||0) : r.minutosParadasTotais/60);
+                    // Como não dá pra agrupar peça por operador de forma limpa, deixamos soma direta aqui.
                     opMap[r.op] = (opMap[r.op]||0) + val;
                 });
                 if(charts.op) charts.op.destroy();
@@ -611,7 +641,6 @@
             e.preventDefault();
             const id = document.getElementById('reg-id').value || Date.now().toString();
             
-            // AUTO-CADASTRO E APRENDIZADO
             const maqCod = document.getElementById('reg-maq-cod').value;
             const opCod = document.getElementById('reg-op-cracha').value;
             const osCod = document.getElementById('reg-os').value;
@@ -624,7 +653,6 @@
                 DB.colab.push({cracha: opCod, nome: "Cadastrado via Apontamento"});
             }
             
-            // Inteligência da OP: Cria ou atualiza a meta
             let osIndex = DB.os.findIndex(o => o.cod.toLowerCase() === osCod.toLowerCase());
             if(osCod && osIndex === -1) {
                 DB.os.push({cod: osCod, peca: document.getElementById('reg-peca').value || "Pendente", cliente: document.getElementById('reg-cliente').value || "Pendente", qtdTotal: metaOP, atividades: [document.getElementById('reg-atividade').value || "Pendente"]});
@@ -657,7 +685,6 @@
 
         function sugerir(v, arr, elId, key, name) { const f = arr.find(x => x[key].toLowerCase() === v.trim().toLowerCase()); document.getElementById(elId).innerText = f ? f[name] : ''; }
         
-        // PREENCHIMENTO INTELIGENTE E AVISO DE PROGRESSO
         function preencherDadosOS(v) {
             const f = DB.os.find(x => x.cod.toLowerCase() === v.trim().toLowerCase());
             document.getElementById('reg-peca').value = f ? (f.peca || '') : ''; 
@@ -666,7 +693,13 @@
             
             let feitas = 0;
             let idAtual = document.getElementById('reg-id').value;
-            DB.regs.filter(r => r.status === 'fechado' && r.os.toLowerCase() === v.trim().toLowerCase() && r.id !== idAtual).forEach(r => feitas += Number(r.qtdPecas || 0));
+            
+            let osAgrupador = {};
+            DB.regs.filter(r => r.status === 'fechado' && r.os.toLowerCase() === v.trim().toLowerCase() && r.id !== idAtual).forEach(r => {
+                let osKey = r.os.toUpperCase();
+                osAgrupador[osKey] = Math.max(osAgrupador[osKey] || 0, Number(r.qtdPecas || 0));
+            });
+            feitas = osAgrupador[v.trim().toUpperCase()] || 0;
             
             const avisoProgresso = document.getElementById('aviso-progresso-os');
             if(v.trim() !== '' && feitas > 0) {
@@ -694,26 +727,71 @@
             atualizarTelas(); 
         }
 
+        // MOTOR REESCRITO PARA AGRUPAR TABELAS
         function gerarRelatorioTabela() {
             const di = document.getElementById('filtro-dt-ini').value, df = document.getElementById('filtro-dt-fim').value, mq = document.getElementById('filtro-mq').value.toLowerCase(), op = document.getElementById('filtro-op').value.toLowerCase(), os = document.getElementById('filtro-os').value.toLowerCase(), pc = document.getElementById('filtro-pc').value.toLowerCase();
             let trs = '';
+            
+            let grupos = {};
+
             DB.regs.filter(x => x.status === 'fechado').forEach(r => {
                 if(di && r.dIn < di) return; if(df && r.dOut > df) return; if(mq && !r.maq.toLowerCase().includes(mq)) return; if(op && !r.op.toLowerCase().includes(op)) return; if(os && !r.os.toLowerCase().includes(os)) return; if(pc && (!r.peca || !r.peca.toLowerCase().includes(pc))) return;
                 
+                // Se o apontamento tiver OS, ele agrupa. Se não tiver, ele cria uma linha independente pelo ID.
+                let chave = (r.os && r.os.trim() !== "") ? r.os.toUpperCase() : r.id; 
+                
+                if(!grupos[chave]) {
+                    grupos[chave] = {
+                        id: r.id, 
+                        dIn: r.dIn, hIn: r.hIn, dOut: r.dOut, hOut: r.hOut,
+                        maq: r.maq, op: r.op, os: r.os, peca: r.peca,
+                        metaOP: Number(r.metaOP || 1),
+                        qtdPecasMax: Number(r.qtdPecas || 0),
+                        tLiqTot: 0, tParTot: 0, apontamentos: 0
+                    };
+                }
+                
+                // Somatória dos Tempos e Paradas de todos os turnos
+                grupos[chave].tLiqTot += (r.minutosLiquidos || 0);
+                grupos[chave].tParTot += (r.minutosParadasTotais || 0);
+                grupos[chave].apontamentos++;
+                
+                // Inteligência da Peça: Pega apenas o MAIOR número lançado. 
+                if(Number(r.qtdPecas || 0) > grupos[chave].qtdPecasMax) {
+                    grupos[chave].qtdPecasMax = Number(r.qtdPecas || 0);
+                }
+                
+                // Consolida nomes de diferentes operadores
+                if(!grupos[chave].op.includes(r.op)) grupos[chave].op += `, ${r.op}`;
+                
+                // Ajusta datas e horas para pegar o range total daquela OS (Primeiro dia x Último dia)
+                if(r.dOut > grupos[chave].dOut || (r.dOut === grupos[chave].dOut && r.hOut > grupos[chave].hOut)) {
+                    grupos[chave].dOut = r.dOut; grupos[chave].hOut = r.hOut;
+                    grupos[chave].id = r.id; // Guarda o ID do último registro para edição
+                }
+                if(r.dIn < grupos[chave].dIn || (r.dIn === grupos[chave].dIn && r.hIn < grupos[chave].hIn)) {
+                    grupos[chave].dIn = r.dIn; grupos[chave].hIn = r.hIn;
+                }
+            });
+
+            // Geração da Tabela
+            Object.values(grupos).forEach(g => {
+                let badge = g.apontamentos > 1 ? `<span class="text-[10px] bg-blue-100 text-blue-800 px-1 rounded block mt-1">${g.apontamentos} turnos</span>` : '';
+                
                 trs += `<tr class="hover:bg-gray-50">
-                    <td class="p-2 border font-mono">${r.dIn}<br>${r.hIn}</td>
-                    <td class="p-2 border font-mono">${r.dOut}<br>${r.hOut}</td>
-                    <td class="p-2 border font-bold">${r.maq}</td>
-                    <td class="p-2 border">${r.op}</td>
-                    <td class="p-2 border font-bold text-blue-800">${r.os}</td>
-                    <td class="p-2 border">${r.peca||'-'}</td>
-                    <td class="p-2 border text-center text-blue-800 font-bold">${r.metaOP||1}</td>
-                    <td class="p-2 border text-center font-bold text-green-700">${r.qtdPecas||0}</td>
-                    <td class="p-2 border text-red-600 font-mono">${r.tParadaFormat}</td>
-                    <td class="p-2 border bg-blue-50 text-blue-700 font-bold font-mono">${r.tLiqFormat}</td>
+                    <td class="p-2 border font-mono text-xs">${g.dIn}<br><span class="text-gray-500">${g.hIn}</span></td>
+                    <td class="p-2 border font-mono text-xs">${g.dOut}<br><span class="text-gray-500">${g.hOut}</span></td>
+                    <td class="p-2 border font-bold">${g.maq}</td>
+                    <td class="p-2 border text-xs" title="Todos que trabalharam na peça">${g.op}</td>
+                    <td class="p-2 border font-bold text-blue-800">${g.os} ${badge}</td>
+                    <td class="p-2 border text-xs">${g.peca||'-'}</td>
+                    <td class="p-2 border text-center text-blue-800 font-bold">${g.metaOP||1}</td>
+                    <td class="p-2 border text-center font-bold text-green-700">${g.qtdPecasMax}</td>
+                    <td class="p-2 border text-red-600 font-mono text-xs">${converteMinutosParaString(g.tParTot)}</td>
+                    <td class="p-2 border bg-blue-50 text-blue-700 font-bold font-mono text-sm">${converteMinutosParaString(g.tLiqTot)}</td>
                     <td class="p-2 border text-center acoes-col" data-html2canvas-ignore>
-                        <button onclick="editarRegistroFechado('${r.id}')" class="mr-2" title="Editar Registro">✏️</button>
-                        <button onclick="apagarRegistro('${r.id}')" title="Apagar Registro">🗑️</button>
+                        <button onclick="editarRegistroFechado('${g.id}')" class="mr-2" title="Editar Último Lançamento">✏️</button>
+                        <button onclick="apagarRegistro('${g.os || g.id}', '${g.os ? 'os' : 'id'}')" title="Apagar Registro / OS">🗑️</button>
                     </td>
                 </tr>`;
             });
@@ -723,9 +801,15 @@
         function gerarExcelTabela() { let ws = XLSX.utils.table_to_sheet(document.getElementById('tbl-relatorio')); let wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Tabela"); XLSX.writeFile(wb, "Tabela_Producao.xlsx"); }
         function gerarPDFTabela() { html2pdf().set({margin:10, filename:'Tabela_OEE.pdf', jsPDF:{orientation:'landscape'}}).from(document.getElementById('area-impressao-tabela')).save(); }
         
-        function apagarRegistro(id) { 
-            if(confirm("Apagar registro?")) { 
-                DB.regs = DB.regs.filter(x => x.id !== id); 
+        // MOTOR DE EXCLUSÃO INTELIGENTE
+        function apagarRegistro(chave, tipo = 'id') { 
+            let msg = tipo === 'os' ? "Apagar TODOS os apontamentos registrados nesta OS inteira?" : "Apagar este registro isolado?";
+            if(confirm(msg)) { 
+                if(tipo === 'os') {
+                    DB.regs = DB.regs.filter(x => (x.os||'').toUpperCase() !== chave.toUpperCase());
+                } else {
+                    DB.regs = DB.regs.filter(x => x.id !== chave); 
+                }
                 salvarNaNuvem(); 
             } 
         }
